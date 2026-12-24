@@ -6,8 +6,9 @@ A little 3D ball that lives on your Windows desktop. It rolls along the taskbar,
 
 - **Real 3D.** Every frame is ray traced in code, with proper lighting and a lid that opens on a hinge. No model files.
 - **Real physics.** Pick it up and throw it. It bounces off the edges of the screen.
+- **Stays out of your way.** It sits on the desktop, behind your open windows.
 - **Lives in the tray.** Minimize it and a tiny version of the ball sits by the clock and wobbles.
-- **Light.** One 236 KB program, about 40 MB of memory, and roughly 2 % of one processor core when it is mostly sitting still.
+- **Light.** One 237 KB program, about 40 MB of memory, and roughly 2 % of one processor core when it is mostly sitting still.
 - **No admin rights.** It installs for your account only and makes no network connections once installed.
 
 ## Install
@@ -47,6 +48,7 @@ Leave it alone and it finds something to do: rolling, hopping, wobbling or openi
 - **Look:** five color schemes
 - **Size:** small, medium, large or huge
 - **Roam around:** turn this off and it stops rolling off on its own
+- **Always on top:** off by default. Turn it on to keep the ball in front of your windows.
 - **Click through:** clicks pass through the ball to whatever is behind it. Use the tray icon to turn it off again.
 - **Hide during full-screen games:** on by default
 

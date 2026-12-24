@@ -11,14 +11,15 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Loopyball")]
 [assembly: AssemblyProduct("Loopyball")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 static class Native
 {
@@ -40,6 +41,12 @@ static class Native
     [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
     [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string c, string t);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    public static string Class(IntPtr h) { StringBuilder s = new StringBuilder(64); GetClassName(h, s, 64); return s.ToString(); }
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
     [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LastInput l);
@@ -287,7 +294,7 @@ class Renderer
 
 class Settings
 {
-    public string Skin = "red"; public int Size = 96; public bool Roam = true, Top = true, Stats = true, ClickThrough = false, HideFull = true, Hidden = false; public double X = 0.72;
+    public string Skin = "red"; public int Size = 96; public bool Roam = true, Top = false, Stats = true, ClickThrough = false, HideFull = true, Hidden = false; public double X = 0.72;
     static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Loopyball"); } }
     static string FilePath { get { return Path.Combine(Dir, "settings.ini"); } }
     public static Settings Load()
@@ -298,7 +305,7 @@ class Settings
             foreach (string line in File.ReadAllLines(FilePath))
             {
                 int i = line.IndexOf('='); if (i < 1) continue; string k = line.Substring(0, i).Trim(), v = line.Substring(i + 1).Trim(); bool on = v == "1"; double d;
-                if (k == "skin") s.Skin = v; else if (k == "roam") s.Roam = on; else if (k == "top") s.Top = on; else if (k == "stats") s.Stats = on;
+                if (k == "skin") s.Skin = v; else if (k == "roam") s.Roam = on; else if (k == "alwaysontop") s.Top = on; else if (k == "stats") s.Stats = on;
                 else if (k == "clickthrough") s.ClickThrough = on; else if (k == "hidefullscreen") s.HideFull = on; else if (k == "hidden") s.Hidden = on;
                 else if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) { if (k == "size") s.Size = Math.Max(40, Math.Min(260, (int)d)); else if (k == "x") s.X = Math.Max(0, Math.Min(1, d)); }
             }
@@ -312,7 +319,7 @@ class Settings
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllLines(FilePath, new string[] { "skin=" + Skin, "size=" + Size, "roam=" + B(Roam), "top=" + B(Top), "stats=" + B(Stats), "clickthrough=" + B(ClickThrough), "hidefullscreen=" + B(HideFull), "hidden=" + B(Hidden), "x=" + X.ToString("0.000", CultureInfo.InvariantCulture) });
+            File.WriteAllLines(FilePath, new string[] { "skin=" + Skin, "size=" + Size, "roam=" + B(Roam), "alwaysontop=" + B(Top), "stats=" + B(Stats), "clickthrough=" + B(ClickThrough), "hidefullscreen=" + B(HideFull), "hidden=" + B(Hidden), "x=" + X.ToString("0.000", CultureInfo.InvariantCulture) });
         }
         catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
@@ -431,7 +438,22 @@ class Pet : Layer
     void Styles()
     {
         int v = Native.GetWindowLong(Handle, -20); v = cfg.ClickThrough ? v | 0x20 : v & ~0x20; Native.SetWindowLong(Handle, -20, v);
-        Native.SetWindowPos(Handle, new IntPtr(cfg.Top ? -1 : -2), 0, 0, 0, 0, 0x13);
+        lifted = false; Native.SetWindowPos(Handle, new IntPtr(-2), 0, 0, 0, 0, 0x13); Native.SetWindowPos(Handle, new IntPtr(cfg.Top ? -1 : 1), 0, 0, 0, 0, 0x13);
+    }
+
+    // The ball stays on the desktop, behind every open window. "Show desktop" raises the desktop itself, so the ball is lifted with it.
+    bool lifted; double nextLayer;
+    void KeepOnDesktop()
+    {
+        if (cfg.Top) return;
+        string f = Native.Class(Native.GetForegroundWindow()); bool desk = f == "WorkerW" || f == "Progman";
+        if (!lifted && (desk || f == "Shell_TrayWnd") && DesktopAbove()) { lifted = true; Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+        else if (lifted && !desk && f != "Shell_TrayWnd") { lifted = false; Native.SetWindowPos(Handle, new IntPtr(-2), 0, 0, 0, 0, 0x13); Native.SetWindowPos(Handle, new IntPtr(1), 0, 0, 0, 0, 0x13); }
+    }
+    bool DesktopAbove()
+    {
+        int n = 0; for (IntPtr h = Native.GetWindow(Handle, 3); h != IntPtr.Zero && n++ < 2000; h = Native.GetWindow(h, 3)) if (Native.FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) return true;
+        return false;
     }
 
     // ---- menu ----
@@ -507,6 +529,10 @@ class Pet : Layer
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } // clicking never takes focus
+        if (m.Msg == 0x46 && cfg != null && !cfg.Top && !lifted) // nothing may raise it above other windows
+        {
+            int flags = Marshal.ReadInt32(m.LParam, IntPtr.Size * 2 + 16); if ((flags & 4) == 0 && Marshal.ReadIntPtr(m.LParam, IntPtr.Size) != new IntPtr(-2)) Marshal.WriteIntPtr(m.LParam, IntPtr.Size, new IntPtr(1));
+        }
         base.WndProc(ref m);
     }
     void Command(int c)
@@ -519,7 +545,7 @@ class Pet : Layer
     }
     void Status()
     {
-        try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "loopyball-status.txt"), string.Format(CultureInfo.InvariantCulture, "state={0} x={1:0} y={2:0} ground={3:0} scale={4:0.00} asleep={5} hidden_fullscreen={6} frames={7} avg_frame_ms={8:0.00} cpu={9:0} hover={10:0.00} bubble={11}/{12} menu={13} held={14} onball={15} pointer={16}", st, x, y, Ground, scale, asleep, full, frames, frames > 0 ? busy / frames : 0, cpu, hoverT, bubbleOn, bubble.Visible, menu.Visible, held, OnBall(Cursor.Position), Cursor.Position)); } catch (IOException) { }
+        try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "loopyball-status.txt"), string.Format(CultureInfo.InvariantCulture, "state={0} x={1:0} y={2:0} ground={3:0} scale={4:0.00} asleep={5} hidden_fullscreen={6} frames={7} avg_frame_ms={8:0.00} cpu={9:0} hover={10:0.00} bubble={11}/{12} menu={13} held={14} onball={15} pointer={16} ontop={17} lifted={18}", st, x, y, Ground, scale, asleep, full, frames, frames > 0 ? busy / frames : 0, cpu, hoverT, bubbleOn, bubble.Visible, menu.Visible, held, OnBall(Cursor.Position), Cursor.Position, cfg.Top, lifted)); } catch (IOException) { }
     }
 
     // ---- life ----
@@ -547,6 +573,7 @@ class Pet : Layer
         if (now > nextSlow) { nextSlow = now + 1; Slow(); }
         if (st == S.Tray) { TrayAnim(now); timer.Interval = iconStart >= 0 ? 60 : 250; return; }
         if (full) { timer.Interval = 500; return; }
+        if (now > nextLayer) { nextLayer = now + 0.25; KeepOnDesktop(); }
         double want = hot >= 3 ? 1 : 0; if (Math.Abs(heat - want) > 0.01) { heat += (want - heat) * Math.Min(1, dt * 2); dirty = true; } else heat = want;
         glow = 0; scale = 1; bool still = false;
         switch (st)
@@ -610,7 +637,7 @@ class Pet : Layer
     }
     void Hover(double dt)
     {
-        bool on = cfg.Stats && !cfg.ClickThrough && !held && !menu.Visible && (st == S.Idle) && OnBall(Cursor.Position);
+        bool on = cfg.Stats && !cfg.ClickThrough && !held && !menu.Visible && (st == S.Idle) && OnBall(Cursor.Position) && Native.WindowFromPoint(Cursor.Position) == Handle;
         if (!on) { if (bubbleOn) HideBubble(); hoverT = 0; return; }
         hoverT += dt; if (hoverT > 0.45 && !bubbleOn) Stats();
     }
