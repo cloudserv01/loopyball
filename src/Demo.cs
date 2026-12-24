@@ -115,6 +115,6 @@ static class Demo
 
     public static void Run(string dir)
     {
-        Directory.CreateDirectory(dir); Icon(Path.Combine(dir, "app.ico")); Stats(Path.Combine(dir, "stats.png")); Menu(Path.Combine(dir, "menu.png")); Play(Sub(dir, "play")); Looks(Sub(dir, "looks")); Stack(Sub(dir, "blocks"));
+        Directory.CreateDirectory(dir); Icon(Path.Combine(dir, "app.ico")); Stats(Path.Combine(dir, "stats.png")); using (Bitmap b = BlockPanel.Picture(2, new bool[] { true, true, true, true, false, true, true, true, false, true }, 6, -1, 0.35, "CLICK A BLOCK TO TURN IT ON OR OFF")) b.Save(Path.Combine(dir, "panel.png"), ImageFormat.Png); Menu(Path.Combine(dir, "menu.png")); Play(Sub(dir, "play")); Looks(Sub(dir, "looks")); Stack(Sub(dir, "blocks"));
     }
 }

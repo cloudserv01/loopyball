@@ -226,7 +226,6 @@ class Kind
         if (Math.Abs(d) < 1e-9) return Math.Abs(p) <= h; double a = (-h - p) / d, b = (h - p) / d; if (a > b) { double t = a; a = b; b = t; }
         if (a > t0) { t0 = a; face = id; } if (b < t1) t1 = b; return t0 <= t1;
     }
-    public void Icon(ToolStripMenuItem i) { Renderer r = new Renderer(16, 16); Draw(r, 6.5, Tall < 1 ? 10 : 9.5, 0, 6, 6 * Tall); i.Image = r.ToBitmap(); }
 }
 
 // A window that stays at the bottom, on the desktop, and never takes focus.

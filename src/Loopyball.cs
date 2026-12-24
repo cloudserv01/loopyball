@@ -18,8 +18,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Loopyball")]
 [assembly: AssemblyProduct("Loopyball")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 static class Native
 {
@@ -489,7 +489,21 @@ class Pet : DeskLayer
                 BlockWindow w = new BlockWindow(k, edge, world, BlockClick); if (!Restore(w, edge)) fresh.Add(w.B); blocks.Add(w); world.Add(w.B); w.Through(cfg.ClickThrough);
             }
         Arrange.DropIn(fresh, Screen.PrimaryScreen.WorkingArea, rnd); foreach (BlockWindow w in blocks) { w.Paint3D(); if (w.Visible != see) w.Visible = see; }
-        world.Wake(); Layers();
+        world.Wake(); Layers(); if (panel != null && panel.Visible) { if (full) panel.Shutdown(); else panel.Redraw(); }
+    }
+    // ---- the Loopyblocks window ----
+    BlockPanel panel;
+    void OpenPanel()
+    {
+        if (panel == null) panel = new BlockPanel(delegate(string id) { return cfg.Blocks && cfg.IsOn(id); }, delegate { return st == S.Tray || st == S.ToTray ? "HIDDEN WITH THE BALL. CLICK ITS TRAY ICON." : "CLICK A BLOCK TO TURN IT ON OR OFF"; }, PanelClick);
+        panel.Open(Screen.FromPoint(Cursor.Position).WorkingArea);
+    }
+    void PanelClick(int n)
+    {
+        if (n == BlockPanel.Stack || n == BlockPanel.DropIn) { if (st != S.Tray) Tidy(n == BlockPanel.Stack); return; }
+        if (n == BlockPanel.AllOn) cfg.BlocksOff = ""; else if (n == BlockPanel.AllOff || !cfg.Blocks) foreach (Kind k in Kind.All) cfg.Turn(k.Id, false);
+        if (n < Kind.All.Length) { string id = Kind.All[n].Id; cfg.Turn(id, !cfg.IsOn(id)); }
+        cfg.Blocks = true; cfg.Save(); SyncBlocks();
     }
     bool Restore(BlockWindow w, int edge)
     {
@@ -543,11 +557,8 @@ class Pet : DeskLayer
         ToolStripMenuItem size = Item(menu.Items, "Size", null);
         string[] n = { "Small", "Medium", "Large", "Huge" }; int[] v = { 64, 96, 136, 190 };
         for (int j = 0; j < n.Length; j++) { int z = v[j]; ToolStripMenuItem i = Item(size.DropDownItems, n[j], delegate { SetSize(z); }); menu.Opening += delegate { i.Checked = cfg.Size == z; }; }
-        ToolStripMenuItem bl = Item(menu.Items, "Loopyblocks", null), all = Item(bl.DropDownItems, "Show Loopyblocks", delegate { ShowBlocks(!cfg.Blocks); }); all.Font = new Font(all.Font, FontStyle.Bold);
-        ToolStripMenuItem st1 = Item(bl.DropDownItems, "Stack them up", delegate { Tidy(true); }), st2 = Item(bl.DropDownItems, "Drop them in", delegate { Tidy(false); }); bl.DropDownItems.Add(new ToolStripSeparator());
-        menu.Opening += delegate { all.Checked = cfg.Blocks; st1.Enabled = st2.Enabled = blocks.Count > 0 && st != S.Tray; };
-        foreach (Kind kind in Kind.All) { Kind k = kind; ToolStripMenuItem i = Item(bl.DropDownItems, k.Name, delegate { cfg.Turn(k.Id, !cfg.IsOn(k.Id)); cfg.Save(); SyncBlocks(); }); menu.Opening += delegate { i.Checked = cfg.IsOn(k.Id); i.Enabled = cfg.Blocks; }; }
-        Item(blockMenu.Items, "Put away", delegate { PutAway(); }); blockMenu.Items.Add(new ToolStripSeparator()); Item(blockMenu.Items, "Stack them up", delegate { Tidy(true); }); Item(blockMenu.Items, "Drop them in", delegate { Tidy(false); }); blockMenu.Items.Add(new ToolStripSeparator()); Item(blockMenu.Items, "Hide all Loopyblocks", delegate { BeginInvoke(new Action(delegate { ShowBlocks(false); })); });
+        Item(menu.Items, "Loopyblocks...", delegate { OpenPanel(); });
+        Item(blockMenu.Items, "Put away", delegate { PutAway(); }); blockMenu.Items.Add(new ToolStripSeparator()); Item(blockMenu.Items, "Stack them up", delegate { Tidy(true); }); Item(blockMenu.Items, "Drop them in", delegate { Tidy(false); }); blockMenu.Items.Add(new ToolStripSeparator()); Item(blockMenu.Items, "Loopyblocks...", delegate { OpenPanel(); }); Item(blockMenu.Items, "Hide all Loopyblocks", delegate { BeginInvoke(new Action(delegate { ShowBlocks(false); })); });
         menu.Items.Add(new ToolStripSeparator());
         Check("Roam around", delegate { return cfg.Roam; }, delegate(bool b) { cfg.Roam = b; });
         Check("Show PC stats on hover", delegate { return cfg.Stats; }, delegate(bool b) { cfg.Stats = b; });
@@ -566,7 +577,7 @@ class Pet : DeskLayer
     {
         if (st == S.Tray) { cfg.Hidden = false; Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x57); trayFromX = x; trayFromY = FreeY(x); open = 0; q = Quat.Axis(1, 0, 0, 0.12); Go(S.FromTray); }
         else { cfg.Hidden = true; trayFromX = x; trayFromY = y; HideBubble(); held = false; Go(S.ToTray); SyncBlocks(); }
-        cfg.Save();
+        cfg.Save(); if (panel != null && panel.Visible) panel.Redraw();
     }
     public void Do(string a) { Do(a, false); }
     void Do(string a, bool auto)
@@ -609,7 +620,7 @@ class Pet : DeskLayer
     {
         {
             if (c == 1) Quit(); else if (c == 2) { if (st == S.Tray) Toggle(); } else if (c == 3) { if (st != S.Tray && st != S.ToTray) Toggle(); }
-            else if (c == 4) Do("open"); else if (c == 5) Do("wobble"); else if (c == 6) Do("hop"); else if (c == 7) Do("roll"); else if (c == 8) Status(); else if (c == 9) Tidy(true); else if (c == 10) Tidy(false); else if (c == 11) ShowBlocks(!cfg.Blocks);
+            else if (c == 4) Do("open"); else if (c == 5) Do("wobble"); else if (c == 6) Do("hop"); else if (c == 7) Do("roll"); else if (c == 8) Status(); else if (c == 9) Tidy(true); else if (c == 10) Tidy(false); else if (c == 11) ShowBlocks(!cfg.Blocks); else if (c == 12) OpenPanel();
             else if (c >= 20 && c < 20 + Skin.All.Length) SetSkin(Skin.All[c - 20].Id);
         }
     }
@@ -762,7 +773,7 @@ static class Program
         if (a == "demo") { Demo.Run(args.Length > 1 ? args[1] : "demo"); return 0; }
         if (a == "render") { Render(args.Length > 1 ? args[1] : "."); return 0; }
         if (a == "autostart") { SetAuto(args.Length < 2 || args[1] != "off"); return 0; }
-        uint msg = Native.RegisterWindowMessage("Loopyball.Command.1"); string[] cmds = { "stop", "show", "hide", "open", "wobble", "hop", "roll", "status", "stack", "drop", "blocks" };
+        uint msg = Native.RegisterWindowMessage("Loopyball.Command.1"); string[] cmds = { "stop", "show", "hide", "open", "wobble", "hop", "roll", "status", "stack", "drop", "blocks", "panel" };
         int c = Array.IndexOf(cmds, a) + 1; if (a == "look" && args.Length > 1) for (int i = 0; i < Skin.All.Length; i++) if (Skin.All[i].Id == args[1]) c = 20 + i;
         bool first; using (Mutex m = new Mutex(true, "Local\\Loopyball.One", out first))
         {

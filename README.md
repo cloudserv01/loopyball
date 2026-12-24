@@ -9,7 +9,7 @@ A little 3D ball that lives on your Windows desktop. It rolls along the taskbar,
 - **Loopyblocks.** Ten pixel blocks to stack, throw and knock over with the ball. Turn off the ones you don't want.
 - **Stays out of your way.** It sits on the desktop, behind your open windows.
 - **Lives in the tray.** Minimize it and a tiny version of the ball sits by the clock and wobbles.
-- **Light.** One 266 KB program and about 50 MB of memory with all the blocks out. It hardly uses the processor when nothing is moving.
+- **Light.** One 272 KB program and about 50 MB of memory with all the blocks out. It hardly uses the processor when nothing is moving.
 - **No admin rights.** It installs for your account only and makes no network connections once installed.
 
 ## Install
@@ -52,7 +52,12 @@ Grass, stone, log, planks, bricks, gem ore, pumpkin, boom box, ice and a half-he
 - **Hang it too far over the edge** and it tips off.
 - **The ball never balances on a block**, and a block never balances on the ball. One always rolls or slides off.
 - **Right-click** a block to put it away. Middle-click does the same.
-- **Right-click the ball, then Loopyblocks**, to turn each block on or off, hide them all, stack them up or drop them in again.
+
+### The Loopyblocks window
+
+<img src="assets/panel.png" width="500" alt="The Loopyblocks window with all ten blocks">
+
+Right-click the ball or a block and choose **Loopyblocks...** Click a block to turn it on or off. The buttons stack them all up, drop them in from the top, or turn all of them on or off. Drag the orange bar to move the window.
 
 What you build is still there after a restart. When the ball rolls around by itself, it stops before it reaches your blocks.
 
@@ -62,7 +67,7 @@ What you build is still there after a restart. When the ball rolls around by its
 
 - **Look:** five color schemes
 - **Size:** small, medium, large or huge. The blocks change size too.
-- **Loopyblocks:** the blocks, see above
+- **Loopyblocks...:** opens the window with all the blocks
 - **Roam around:** turn this off and it stops rolling off on its own
 - **Always on top:** off by default. Turn it on to keep the ball in front of your windows.
 - **Click through:** clicks pass through the ball to whatever is behind it. Use the tray icon to turn it off again.
@@ -83,6 +88,7 @@ With the ball running, you can control it from a script or a shortcut:
 | Command | |
 | --- | --- |
 | `open`, `wobble`, `hop`, `roll` | Do a trick |
+| `panel` | Open the Loopyblocks window |
 | `blocks` | Hide the blocks, or bring them back |
 | `stack`, `drop` | Stack the blocks up, or drop them in from the top |
 | `hide`, `show` | Into the tray, and back |
@@ -106,7 +112,7 @@ This removes the program, its settings, the Start menu shortcut and the sign-in 
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-The result is `dist\Loopyball.exe`. There is nothing else to install. The ball and the menu are in `src/Loopyball.cs`. The blocks and the physics are in `src/Blocks.cs`. The animations above come from `src/Demo.cs`: run `Loopyball.exe demo <folder>` to draw the frames.
+The result is `dist\Loopyball.exe`. There is nothing else to install. The ball and the menu are in `src/Loopyball.cs`. The blocks and the physics are in `src/Blocks.cs`, and their window is in `src/Panel.cs`. The animations above come from `src/Demo.cs`: run `Loopyball.exe demo <folder>` to draw the frames.
 
 ## Tested on
 
