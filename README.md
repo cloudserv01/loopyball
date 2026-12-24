@@ -12,6 +12,12 @@ A little 3D ball that lives on your Windows desktop. It rolls along the taskbar,
 - **Light.** One 272 KB program and about 50 MB of memory with all the blocks out. It hardly uses the processor when nothing is moving.
 - **No admin rights.** It installs for your account only and makes no network connections once installed.
 
+## Screenshots
+
+![Stacked blocks, the ball and the Loopyblocks window](assets/desktop.png)
+
+![All ten blocks](assets/every-block.png)
+
 ## Install
 
 You need Windows 10 or 11. In PowerShell:

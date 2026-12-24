@@ -71,6 +71,23 @@ static class Demo
         }
     }
 
+    // the whole thing on a desktop: blocks, ball and the Loopyblocks window
+    static void Desktop(string file)
+    {
+        int w = 1100, h = 620, bar = 40; Renderer r = new Renderer(w, h); Array.Copy(Backdrop(w, h, bar), r.Px, w * h); Rectangle a = new Rectangle(0, 0, w, h - bar + 1); System.Collections.Generic.List<Body> l = new System.Collections.Generic.List<Body>();
+        foreach (Kind k in Kind.All) { Body b = new Body(); b.Box(40, 40 * k.Tall, k.Mu); b.Pad = 80 * Kind.Deep; l.Add(b); }
+        Arrange.Pyramid(l, a, w); double move = 215 - w * 0.26; r.Shadow(215, a.Bottom, 215, 8, 0.45);
+        for (int i = 0; i < l.Count; i++) { Body b = l[i]; Kind.All[i].Draw(r, Math.Round(b.X + move), Math.Round(b.Y + (b.Y < a.Bottom - 300 ? 0 : 1)), 0, b.Hw, b.Hh); }
+        Ball(r, 520, a.Bottom - 48, 48, a.Bottom, Face(0.25, -0.1), Skin.All[0], 0, 0); bool[] on = new bool[Kind.All.Length]; for (int i = 0; i < on.Length; i++) on[i] = true;
+        using (Bitmap b = r.ToBitmap()) using (Bitmap m = BlockPanel.Picture(1, on, 6, -1, 0.35, "CLICK A BLOCK TO TURN IT ON OR OFF")) { using (Graphics g = Graphics.FromImage(b)) g.DrawImage(m, 560, 70, m.Width, m.Height); b.Save(file, ImageFormat.Png); }
+    }
+    static void Every(string file)
+    {
+        int w = 1100, h = 300; Renderer r = new Renderer(w, h); Array.Copy(Backdrop(w, h, 0), r.Px, w * h);
+        for (int i = 0; i < Kind.All.Length; i++) { Kind k = Kind.All[i]; double x = 100 + i % 5 * 215, y = i < 5 ? 88 : 224, e = 44; r.Shadow(x + 10, y + e, 62, 9, 0.45); k.Draw(r, x, y + e - e * k.Tall, 0, e, e * k.Tall); }
+        using (Bitmap b = r.ToBitmap()) b.Save(file, ImageFormat.Png);
+    }
+
     static void Looks(string dir)
     {
         int w = 640, h = 160; int[] bg = Backdrop(w, h, 0); Renderer[] one = new Renderer[Skin.All.Length]; Renderer r = new Renderer(w, h);
@@ -115,6 +132,6 @@ static class Demo
 
     public static void Run(string dir)
     {
-        Directory.CreateDirectory(dir); Icon(Path.Combine(dir, "app.ico")); Stats(Path.Combine(dir, "stats.png")); using (Bitmap b = BlockPanel.Picture(2, new bool[] { true, true, true, true, false, true, true, true, false, true }, 6, -1, 0.35, "CLICK A BLOCK TO TURN IT ON OR OFF")) b.Save(Path.Combine(dir, "panel.png"), ImageFormat.Png); Menu(Path.Combine(dir, "menu.png")); Play(Sub(dir, "play")); Looks(Sub(dir, "looks")); Stack(Sub(dir, "blocks"));
+        Directory.CreateDirectory(dir); Icon(Path.Combine(dir, "app.ico")); Stats(Path.Combine(dir, "stats.png")); using (Bitmap b = BlockPanel.Picture(2, new bool[] { true, true, true, true, false, true, true, true, false, true }, 6, -1, 0.35, "CLICK A BLOCK TO TURN IT ON OR OFF")) b.Save(Path.Combine(dir, "panel.png"), ImageFormat.Png); Menu(Path.Combine(dir, "menu.png")); Desktop(Path.Combine(dir, "desktop.png")); Every(Path.Combine(dir, "every-block.png")); Play(Sub(dir, "play")); Looks(Sub(dir, "looks")); Stack(Sub(dir, "blocks"));
     }
 }

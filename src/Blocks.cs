@@ -184,7 +184,7 @@ class Kind
         const string grin = "011000000110011100001110011110011110000000000000110000000011111011110111011111111110000110011000";
         pumpkin.Front = Make(10, delegate(int x, int y, int n) { return Pic(grin, 12, x - 2, y - 4) ? (y > 11 ? 0xFFD24A : 0xFFE27A) : Rind(x, n); });
         const string boom = "110011101110101101010101010111110010101010111101010101010101110011101110101"; // B O O M, 15 x 5
-        Kind bang = New("boom", "Boom box", Make(11, delegate(int x, int y, int n) { return y >= 5 && y <= 11 ? Pic(boom, 15, x, y - 6) ? 0x1E1E20 : 0xEFEAE0 : x % 4 == 3 ? 0xA5261D : Red(n); }), fuse, Make(12, delegate(int x, int y, int n) { return Red(n); }));
+        Kind bang = New("boom", "Boom box", Make(11, delegate(int x, int y, int n) { return y >= 5 && y <= 11 ? Pic(boom, 15, x - 1, y - 6) ? 0x1E1E20 : 0xEFEAE0 : x % 4 == 3 ? 0xA5261D : Red(n); }), fuse, Make(12, delegate(int x, int y, int n) { return Red(n); }));
         Kind half = New("slab", "Stone slab", slab, Make(13, delegate(int x, int y, int n) { return y == 0 || y == 15 || x == 0 || x == 15 ? 0x9A9CA1 : Of(n, 0xB8BABF, 0xBFC1C6, 0xB1B3B8); }), slab); half.Tall = 0.5;
         Kind ice = New("ice", "Ice", frost, frost, frost); ice.Mu = 0.3;
         return new Kind[] {
