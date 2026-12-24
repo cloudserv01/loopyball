@@ -53,6 +53,24 @@ static class Demo
         }
     }
 
+    // blocks drop into a pyramid, then the ball knocks it over
+    static void Stack(string dir)
+    {
+        int w = 640, h = 300, bar = 30; int[] bg = Backdrop(w, h, bar); Renderer r = new Renderer(w, h); World u = new World(); Rectangle a = new Rectangle(0, 0, w, h - bar + 1); System.Collections.Generic.List<Body> l = new System.Collections.Generic.List<Body>();
+        foreach (Kind k in Kind.All) { Body b = new Body(); b.Box(24, 24 * k.Tall, k.Mu); b.Pad = 48 * Kind.Deep; l.Add(b); }
+        Arrange.Pyramid(l, a, 0); double[] home = new double[l.Count]; for (int i = 0; i < l.Count; i++) { home[i] = l[i].X - 60; l[i].On = false; u.Add(l[i]); }
+        Body o = new Body(); o.Round(32); o.Area = a; o.Damp = 0.8; o.X = -200; o.On = false; u.Add(o); Quat q = Face(0, 0);
+        for (int i = 0; i < 210; i++)
+        {
+            for (int j = 0; j < l.Count; j++) if (i == 4 + j * 7) { l[j].On = true; l[j].X = home[j]; l[j].Y = -40; u.Wake(); }
+            if (i == 108) { o.On = true; o.X = 34; o.Y = 60; o.Vx = 1050; o.Vy = -120; u.Wake(); }
+            double was = o.X; u.Step(Dt / 2); u.Step(Dt / 2); q = (Quat.Axis(0, 0, 1, -(o.X - was) / o.R) * q).Norm(); Array.Copy(bg, r.Px, bg.Length);
+            System.Collections.Generic.List<Body> z = new System.Collections.Generic.List<Body>(u.All); z.Sort(delegate(Body c, Body d) { return (c.X - c.Y).CompareTo(d.X - d.Y); });
+            foreach (Body b in z) { if (!b.On) continue; if (b.Ball) Ball(r, b.X, b.Y, b.R, a.Bottom, q, Skin.All[0], 0, 0); else { double lift = a.Bottom - b.Low; if (lift < 16) r.Shadow(b.X + 6, a.Bottom - 1, 34, 5, 0.45 * (1 - Math.Max(0, lift) / 16)); Kind.All[l.IndexOf(b)].Draw(r, Math.Round(b.X), Math.Round(b.Y), b.A, b.Hw, b.Hh); } }
+            Save(r, dir, i);
+        }
+    }
+
     static void Looks(string dir)
     {
         int w = 640, h = 160; int[] bg = Backdrop(w, h, 0); Renderer[] one = new Renderer[Skin.All.Length]; Renderer r = new Renderer(w, h);
@@ -72,7 +90,7 @@ static class Demo
     }
     static void Menu(string file)
     {
-        Settings c = new Settings(); c.Hidden = false; Pet p = new Pet(c, 0); p.menu.Show(-3000, -3000); System.Windows.Forms.Application.DoEvents();
+        Settings c = new Settings(); c.Hidden = false; c.Blocks = false; Pet p = new Pet(c, 0); p.menu.Show(-3000, -3000); System.Windows.Forms.Application.DoEvents();
         foreach (System.Windows.Forms.ToolStripItem i in p.menu.Items) if (i.Text == "Start with Windows") ((System.Windows.Forms.ToolStripMenuItem)i).Checked = true;
         using (Bitmap b = new Bitmap(p.menu.Width, p.menu.Height)) { p.menu.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(file, ImageFormat.Png); }
         p.HideTray(); p.menu.Close();
@@ -97,6 +115,6 @@ static class Demo
 
     public static void Run(string dir)
     {
-        Directory.CreateDirectory(dir); Icon(Path.Combine(dir, "app.ico")); Stats(Path.Combine(dir, "stats.png")); Menu(Path.Combine(dir, "menu.png")); Play(Sub(dir, "play")); Looks(Sub(dir, "looks"));
+        Directory.CreateDirectory(dir); Icon(Path.Combine(dir, "app.ico")); Stats(Path.Combine(dir, "stats.png")); Menu(Path.Combine(dir, "menu.png")); Play(Sub(dir, "play")); Looks(Sub(dir, "looks")); Stack(Sub(dir, "blocks"));
     }
 }

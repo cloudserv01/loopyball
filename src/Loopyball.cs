@@ -18,8 +18,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Loopyball")]
 [assembly: AssemblyProduct("Loopyball")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 static class Native
 {
@@ -163,14 +163,14 @@ class Renderer
         }
     }
 
-    static int Pack(double r, double g, double b, double a)
+    public static int Pack(double r, double g, double b, double a)
     {
         int A = (int)(a * 255 + 0.5); if (A <= 0) return 0; if (A > 255) A = 255;
         int R = (int)(Math.Min(1, r) * a * 255 + 0.5), G = (int)(Math.Min(1, g) * a * 255 + 0.5), B = (int)(Math.Min(1, b) * a * 255 + 0.5);
         return (A << 24) | (Math.Max(0, R) << 16) | (Math.Max(0, G) << 8) | Math.Max(0, B);
     }
 
-    void Over(int i, int s)
+    public void Over(int i, int s)
     {
         int a = (s >> 24) & 255; if (a == 0) return; if (a == 255) { Px[i] = s; return; }
         int d = Px[i], k = 255 - a;
@@ -294,7 +294,7 @@ class Renderer
 
 class Settings
 {
-    public string Skin = "red"; public int Size = 96; public bool Roam = true, Top = false, Stats = true, ClickThrough = false, HideFull = true, Hidden = false; public double X = 0.72;
+    public string Skin = "red"; public int Size = 96; public bool Roam = true, Top = false, Stats = true, ClickThrough = false, HideFull = true, Hidden = false, Blocks = true; public double X = 0.72; public string BlocksOff = "", Places = "";
     static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Loopyball"); } }
     static string FilePath { get { return Path.Combine(Dir, "settings.ini"); } }
     public static Settings Load()
@@ -305,7 +305,7 @@ class Settings
             foreach (string line in File.ReadAllLines(FilePath))
             {
                 int i = line.IndexOf('='); if (i < 1) continue; string k = line.Substring(0, i).Trim(), v = line.Substring(i + 1).Trim(); bool on = v == "1"; double d;
-                if (k == "skin") s.Skin = v; else if (k == "roam") s.Roam = on; else if (k == "alwaysontop") s.Top = on; else if (k == "stats") s.Stats = on;
+                if (k == "skin") s.Skin = v; else if (k == "blocks") s.Blocks = on; else if (k == "blocksoff") s.BlocksOff = v; else if (k == "blockplaces") s.Places = v; else if (k == "roam") s.Roam = on; else if (k == "alwaysontop") s.Top = on; else if (k == "stats") s.Stats = on;
                 else if (k == "clickthrough") s.ClickThrough = on; else if (k == "hidefullscreen") s.HideFull = on; else if (k == "hidden") s.Hidden = on;
                 else if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) { if (k == "size") s.Size = Math.Max(40, Math.Min(260, (int)d)); else if (k == "x") s.X = Math.Max(0, Math.Min(1, d)); }
             }
@@ -313,13 +313,15 @@ class Settings
         catch (IOException) { } catch (UnauthorizedAccessException) { }
         return s;
     }
+    public bool IsOn(string id) { return Array.IndexOf(BlocksOff.Split(','), id) < 0; }
+    public void Turn(string id, bool on) { List<string> l = new List<string>(BlocksOff.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries)); l.Remove(id); if (!on) l.Add(id); BlocksOff = string.Join(",", l.ToArray()); }
     static string B(bool b) { return b ? "1" : "0"; }
     public void Save()
     {
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllLines(FilePath, new string[] { "skin=" + Skin, "size=" + Size, "roam=" + B(Roam), "alwaysontop=" + B(Top), "stats=" + B(Stats), "clickthrough=" + B(ClickThrough), "hidefullscreen=" + B(HideFull), "hidden=" + B(Hidden), "x=" + X.ToString("0.000", CultureInfo.InvariantCulture) });
+            File.WriteAllLines(FilePath, new string[] { "skin=" + Skin, "size=" + Size, "roam=" + B(Roam), "alwaysontop=" + B(Top), "stats=" + B(Stats), "clickthrough=" + B(ClickThrough), "hidefullscreen=" + B(HideFull), "hidden=" + B(Hidden), "blocks=" + B(Blocks), "blocksoff=" + BlocksOff, "blockplaces=" + Places, "x=" + X.ToString("0.000", CultureInfo.InvariantCulture) });
         }
         catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
@@ -407,7 +409,7 @@ class Inbox : NativeWindow
     protected override void WndProc(ref Message m) { if (msg != 0 && m.Msg == (int)msg) go((int)m.WParam); else base.WndProc(ref m); }
 }
 
-class Pet : Layer
+class Pet : DeskLayer
 {
     enum S { Idle, Roll, Air, Drag, Wobble, Open, ToTray, FromTray, Tray }
     class Dot { public double X, Y, Vx, Vy, Life, Max, Size; public int Kind; }
@@ -416,29 +418,47 @@ class Pet : Layer
     readonly Random rnd = new Random(); readonly Stopwatch clock = Stopwatch.StartNew(); readonly List<Dot> dots = new List<Dot>(); readonly Inbox inbox;
     internal readonly ContextMenuStrip menu = new ContextMenuStrip();
     Renderer ren; Icon[] icons; int iconAt = -1; double iconNext = 4, iconStart = -1;
-    S st = S.Idle; double stT; double x, y, vx, vy, R, target, last, nextAct = 3, nextSlow, hoverT, heat, open, scale = 1, glow, trayFromX, trayFromY; Quat q = Quat.Axis(1, 0, 0, 0.12); Skin skin; Rectangle area;
+    S st = S.Idle; double stT; double R, dragX, dragY, target, last, nextAct = 3, nextSlow, hoverT, heat, open, scale = 1, glow, trayFromX, trayFromY; Quat q = Quat.Axis(1, 0, 0, 0.12); Skin skin;
+    readonly World world = new World(); readonly Body me = new Body(); readonly List<BlockWindow> blocks = new List<BlockWindow>(); List<DeskLayer> order = new List<DeskLayer>(); readonly ContextMenuStrip blockMenu = new ContextMenuStrip(); BlockWindow picked;
+    double x { get { return me.X; } set { me.X = value; } } double y { get { return me.Y; } set { me.Y = value; } } double vx { get { return me.Vx; } set { me.Vx = value; } } double vy { get { return me.Vy; } set { me.Vy = value; } } Rectangle area { get { return me.Area; } set { me.Area = value; } }
     bool full, asleep, dirty = true, held, moved, bubbleOn; Point grab, downAt; double[] trail = new double[12]; int hot; long pi, pk, pu; double cpu; int frames; double busy;
 
     public Pet(Settings s, uint m)
     {
-        cfg = s; inbox = new Inbox(m, Command); skin = Skin.Find(s.Skin); R = s.Size / 2.0; area = Screen.PrimaryScreen.WorkingArea; x = area.Left + R + (area.Width - 2 * R) * s.X; y = Ground; Native.GetSystemTimes(out pi, out pk, out pu);
+        cfg = s; inbox = new Inbox(m, Command); skin = Skin.Find(s.Skin); R = s.Size / 2.0; me.Round(R); world.Add(me); area = Screen.PrimaryScreen.WorkingArea; x = area.Left + R + (area.Width - 2 * R) * s.X; y = Ground; Native.GetSystemTimes(out pi, out pk, out pu);
         Build(); BuildMenu(); MakeIcons(); tray.Text = "Loopyball"; tray.Icon = icons[0]; tray.ContextMenuStrip = menu; tray.Visible = true;
         tray.MouseClick += delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Toggle(); };
         if (s.Hidden) { st = S.Tray; scale = 0; } else { y = area.Top - R; Go(S.Air); }
         timer.Tick += delegate { Tick(); }; timer.Interval = 15; timer.Start();
-        SystemEvents.DisplaySettingsChanged += DisplayChanged;
+        SystemEvents.DisplaySettingsChanged += DisplayChanged; SyncBlocks(); world.Rested = SaveBlocks;
     }
     double Ground { get { return area.Bottom - R; } }
-    void DisplayChanged(object o, EventArgs e) { area = Screen.PrimaryScreen.WorkingArea; Clamp(); if (st == S.Idle || st == S.Roll || st == S.Wobble) Go(S.Air); }
+    void DisplayChanged(object o, EventArgs e) { area = Screen.PrimaryScreen.WorkingArea; Clamp(); if (st == S.Idle || st == S.Roll || st == S.Wobble) Go(S.Air); Fence(); }
     void Clamp() { x = Math.Max(area.Left + R, Math.Min(area.Right - R, x)); y = Math.Max(area.Top - R, Math.Min(Ground, y)); }
     void Build() { ren = new Renderer((int)(R * 4.4) + 4, (int)(R * 4.3) + 4); dirty = true; }
-    void Go(S s) { st = s; stT = 0; dirty = true; }
+    void Go(S s) { st = s; stT = 0; dirty = true; me.On = s != S.ToTray && s != S.FromTray && s != S.Tray; me.Drag = s == S.Drag; me.Damp = s == S.Air ? 1.8 : s == S.Roll ? 0 : 8; world.Wake(); }
 
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Styles(); }
     void Styles()
     {
-        int v = Native.GetWindowLong(Handle, -20); v = cfg.ClickThrough ? v | 0x20 : v & ~0x20; Native.SetWindowLong(Handle, -20, v);
-        lifted = false; Native.SetWindowPos(Handle, new IntPtr(-2), 0, 0, 0, 0, 0x13); Native.SetWindowPos(Handle, new IntPtr(cfg.Top ? -1 : 1), 0, 0, 0, 0, 0x13);
+        Through(cfg.ClickThrough); foreach (BlockWindow b in blocks) b.Through(cfg.ClickThrough); lifted = false; Layers();
+    }
+    // Things further right and higher up are drawn in front, so that stacked blocks overlap correctly.
+    double Front(DeskLayer w) { Body b = w == this ? me : ((BlockWindow)w).B; return b.X - b.Y; }
+    void Layers()
+    {
+        order = new List<DeskLayer>(); order.Add(this); foreach (BlockWindow b in blocks) order.Add(b); order.Sort(delegate(DeskLayer a, DeskLayer b) { return Front(b).CompareTo(Front(a)); });
+        Pin = !cfg.Top && !lifted; if (Pin) foreach (DeskLayer w in order) { Native.SetWindowPos(w.Handle, new IntPtr(-2), 0, 0, 0, 0, 0x13); Native.SetWindowPos(w.Handle, new IntPtr(1), 0, 0, 0, 0, 0x13); }
+        else for (int i = order.Count - 1; i >= 0; i--) { Native.SetWindowPos(order[i].Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); Native.SetWindowPos(order[i].Handle, IntPtr.Zero, 0, 0, 0, 0, 0x13); }
+    }
+    void CheckOrder()
+    {
+        if (menu.Visible || blockMenu.Visible) return;
+        for (int i = 0; i < order.Count; i++) for (int j = i + 1; j < order.Count; j++)
+            {
+                if (Front(order[i]) > Front(order[j]) - 2) continue; Body a = order[i] == this ? me : ((BlockWindow)order[i]).B, b = order[j] == this ? me : ((BlockWindow)order[j]).B;
+                if (Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) < (a.R + b.R) * 2) { Layers(); return; }
+            }
     }
 
     // The ball stays on the desktop, behind every open window. "Show desktop" raises the desktop itself, so the ball is lifted with it.
@@ -447,14 +467,67 @@ class Pet : Layer
     {
         if (cfg.Top) return;
         string f = Native.Class(Native.GetForegroundWindow()); bool desk = f == "WorkerW" || f == "Progman";
-        if (!lifted && (desk || f == "Shell_TrayWnd") && DesktopAbove()) { lifted = true; Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
-        else if (lifted && !desk && f != "Shell_TrayWnd") { lifted = false; Native.SetWindowPos(Handle, new IntPtr(-2), 0, 0, 0, 0, 0x13); Native.SetWindowPos(Handle, new IntPtr(1), 0, 0, 0, 0, 0x13); }
+        if (!lifted && (desk || f == "Shell_TrayWnd") && DesktopAbove()) { lifted = true; Layers(); }
+        else if (lifted && !desk && f != "Shell_TrayWnd") { lifted = false; Layers(); }
     }
     bool DesktopAbove()
     {
         int n = 0; for (IntPtr h = Native.GetWindow(Handle, 3); h != IntPtr.Zero && n++ < 2000; h = Native.GetWindow(h, 3)) if (Native.FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) return true;
         return false;
     }
+
+    // ---- blocks ----
+    static CultureInfo Inv { get { return CultureInfo.InvariantCulture; } }
+    // Opens and closes block windows so that they match the settings.
+    void SyncBlocks()
+    {
+        bool see = st != S.Tray && st != S.ToTray && !full; int edge = Arrange.Edge(cfg.Size); List<Body> fresh = new List<Body>();
+        for (int i = blocks.Count - 1; i >= 0; i--) if (!cfg.Blocks || !cfg.IsOn(blocks[i].Kind.Id)) { BlockWindow w = blocks[i]; blocks.RemoveAt(i); order.Remove(w); world.Remove(w.B); w.Dispose(); }
+        if (cfg.Blocks && see) foreach (Kind k in Kind.All)
+            {
+                Kind id = k; if (!cfg.IsOn(k.Id) || blocks.Exists(delegate(BlockWindow o) { return o.Kind == id; })) continue;
+                BlockWindow w = new BlockWindow(k, edge, world, BlockClick); if (!Restore(w, edge)) fresh.Add(w.B); blocks.Add(w); world.Add(w.B); w.Through(cfg.ClickThrough);
+            }
+        Arrange.DropIn(fresh, Screen.PrimaryScreen.WorkingArea, rnd); foreach (BlockWindow w in blocks) { w.Paint3D(); if (w.Visible != see) w.Visible = see; }
+        world.Wake(); Layers();
+    }
+    bool Restore(BlockWindow w, int edge)
+    {
+        foreach (string s in cfg.Places.Split(';'))
+        {
+            string[] f = s.Split(' '); double a, b, c; if (f.Length != 5 || f[0] != w.Kind.Id || f[1] != edge.ToString(Inv) || !double.TryParse(f[2], NumberStyles.Float, Inv, out a) || !double.TryParse(f[3], NumberStyles.Float, Inv, out b) || !double.TryParse(f[4], NumberStyles.Float, Inv, out c)) continue;
+            Rectangle r = Screen.FromPoint(new Point((int)Lim(a, 1e6), (int)Lim(b, 1e6))).WorkingArea; w.B.X = a; w.B.Y = b; w.B.A = c; w.B.Area = r; return a > r.Left && a < r.Right - w.B.Pad && b > r.Top && w.B.Low < r.Bottom + 3;
+        }
+        return false;
+    }
+    void SaveBlocks()
+    {
+        if (blocks.Count == 0) return; List<string> l = new List<string>(); foreach (BlockWindow w in blocks) l.Add(string.Format(Inv, "{0} {1:0} {2:0.0} {3:0.0} {4:0.0000}", w.Kind.Id, 2 * w.B.Hw, w.B.X, w.B.Y, w.B.A));
+        string s = string.Join(";", l.ToArray()); if (s != cfg.Places) { cfg.Places = s; cfg.Save(); }
+    }
+    void Tidy(bool stack)
+    {
+        List<Body> l = new List<Body>(); foreach (BlockWindow w in blocks) l.Add(w.B); Rectangle a = Screen.PrimaryScreen.WorkingArea; if (stack) Arrange.Pyramid(l, a, x); else Arrange.DropIn(l, a, rnd); world.Wake();
+    }
+    void BlockClick(BlockWindow w, MouseButtons b)
+    {
+        picked = w; if (b == MouseButtons.Middle) PutAway(); else if (b == MouseButtons.Right) { HideBubble(); blockMenu.Items[0].Text = "Put away " + w.Kind.Name.ToLowerInvariant(); Native.SetForegroundWindow(Handle); blockMenu.Show(Cursor.Position); }
+    }
+    void PutAway() { if (picked == null) return; cfg.Turn(picked.Kind.Id, false); cfg.Save(); picked = null; BeginInvoke(new Action(SyncBlocks)); }
+    void ShowBlocks(bool on) { cfg.Blocks = on; cfg.Save(); SyncBlocks(); }
+    // keeps blocks on a screen that exists after the taskbar or a monitor changed
+    void Fence()
+    {
+        foreach (BlockWindow w in blocks) { Body b = w.B; if (b.Drag) continue; Rectangle a = Screen.FromPoint(new Point((int)b.X, (int)Math.Max(b.Y, b.Area.Top))).WorkingArea; if (a == b.Area) continue; b.Area = a; b.X = Math.Max(a.Left + b.Hw, Math.Min(a.Right - b.Pad - b.Hw, b.X)); b.Y = Math.Min(b.Y, a.Bottom - b.Hh); world.Wake(); }
+    }
+    static double Wide(Body b) { return Math.Abs(Math.Cos(b.A)) * b.Hw + Math.Abs(Math.Sin(b.A)) * b.Hh; }
+    // how far the ball can roll by itself without bumping into something you built
+    double Clear(double to)
+    {
+        foreach (BlockWindow w in blocks) { Body b = w.B; double gap = Wide(b) + R * 1.15; if (b.Low < y - R * 0.5) continue; if (b.X > x && to > b.X - gap) to = Math.Max(x, b.X - gap); if (b.X < x && to < b.X + gap) to = Math.Min(x, b.X + gap); }
+        return to;
+    }
+    double FreeY(double at) { double v = Ground; foreach (BlockWindow w in blocks) if (Math.Abs(w.B.X - at) < Wide(w.B) + R) v = Math.Min(v, w.B.Y - w.B.R - R); return v; }
 
     // ---- menu ----
     ToolStripMenuItem Item(ToolStripItemCollection to, string t, EventHandler a) { ToolStripMenuItem i = new ToolStripMenuItem(t); if (a != null) i.Click += a; to.Add(i); return i; }
@@ -470,6 +543,11 @@ class Pet : Layer
         ToolStripMenuItem size = Item(menu.Items, "Size", null);
         string[] n = { "Small", "Medium", "Large", "Huge" }; int[] v = { 64, 96, 136, 190 };
         for (int j = 0; j < n.Length; j++) { int z = v[j]; ToolStripMenuItem i = Item(size.DropDownItems, n[j], delegate { SetSize(z); }); menu.Opening += delegate { i.Checked = cfg.Size == z; }; }
+        ToolStripMenuItem bl = Item(menu.Items, "Loopyblocks", null), all = Item(bl.DropDownItems, "Show Loopyblocks", delegate { ShowBlocks(!cfg.Blocks); }); all.Font = new Font(all.Font, FontStyle.Bold);
+        ToolStripMenuItem st1 = Item(bl.DropDownItems, "Stack them up", delegate { Tidy(true); }), st2 = Item(bl.DropDownItems, "Drop them in", delegate { Tidy(false); }); bl.DropDownItems.Add(new ToolStripSeparator());
+        menu.Opening += delegate { all.Checked = cfg.Blocks; st1.Enabled = st2.Enabled = blocks.Count > 0 && st != S.Tray; };
+        foreach (Kind kind in Kind.All) { Kind k = kind; ToolStripMenuItem i = Item(bl.DropDownItems, k.Name, delegate { cfg.Turn(k.Id, !cfg.IsOn(k.Id)); cfg.Save(); SyncBlocks(); }); menu.Opening += delegate { i.Checked = cfg.IsOn(k.Id); i.Enabled = cfg.Blocks; }; }
+        Item(blockMenu.Items, "Put away", delegate { PutAway(); }); blockMenu.Items.Add(new ToolStripSeparator()); Item(blockMenu.Items, "Stack them up", delegate { Tidy(true); }); Item(blockMenu.Items, "Drop them in", delegate { Tidy(false); }); blockMenu.Items.Add(new ToolStripSeparator()); Item(blockMenu.Items, "Hide all Loopyblocks", delegate { BeginInvoke(new Action(delegate { ShowBlocks(false); })); });
         menu.Items.Add(new ToolStripSeparator());
         Check("Roam around", delegate { return cfg.Roam; }, delegate(bool b) { cfg.Roam = b; });
         Check("Show PC stats on hover", delegate { return cfg.Stats; }, delegate(bool b) { cfg.Stats = b; });
@@ -481,22 +559,23 @@ class Pet : Layer
         menu.Opening += delegate { show.Text = st == S.Tray ? "Show Loopyball" : "Minimize to tray"; play.Enabled = st != S.Tray; };
     }
     void SetSkin(string id) { cfg.Skin = id; skin = Skin.Find(id); cfg.Save(); MakeIcons(); tray.Icon = icons[0]; Puff(14, 0); dirty = true; }
-    void SetSize(int z) { cfg.Size = z; R = z / 2.0; cfg.Save(); Build(); Clamp(); if (st != S.Tray) Go(S.Air); }
-    void Quit() { cfg.X = (x - area.Left - R) / Math.Max(1, area.Width - 2 * R); cfg.X = Math.Max(0, Math.Min(1, cfg.X)); cfg.Save(); timer.Stop(); tray.Visible = false; SystemEvents.DisplaySettingsChanged -= DisplayChanged; Application.Exit(); }
+    void SetSize(int z) { cfg.Size = z; R = z / 2.0; cfg.Save(); me.Round(R); Build(); Clamp(); if (st != S.Tray) Go(S.Air); foreach (BlockWindow b in blocks) b.SetEdge(Arrange.Edge(z)); Tidy(false); }
+    void Quit() { cfg.X = (x - area.Left - R) / Math.Max(1, area.Width - 2 * R); cfg.X = Math.Max(0, Math.Min(1, cfg.X)); SaveBlocks(); cfg.Save(); timer.Stop(); tray.Visible = false; SystemEvents.DisplaySettingsChanged -= DisplayChanged; Application.Exit(); }
     internal void HideTray() { timer.Stop(); tray.Visible = false; }
     public void Toggle()
     {
-        if (st == S.Tray) { cfg.Hidden = false; Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x57); trayFromX = x; trayFromY = Ground; open = 0; q = Quat.Axis(1, 0, 0, 0.12); Go(S.FromTray); }
-        else { cfg.Hidden = true; trayFromX = x; trayFromY = y; HideBubble(); held = false; Go(S.ToTray); }
+        if (st == S.Tray) { cfg.Hidden = false; Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x57); trayFromX = x; trayFromY = FreeY(x); open = 0; q = Quat.Axis(1, 0, 0, 0.12); Go(S.FromTray); }
+        else { cfg.Hidden = true; trayFromX = x; trayFromY = y; HideBubble(); held = false; Go(S.ToTray); SyncBlocks(); }
         cfg.Save();
     }
-    public void Do(string a)
+    public void Do(string a) { Do(a, false); }
+    void Do(string a, bool auto)
     {
         if (st == S.Tray || st == S.ToTray || st == S.FromTray || st == S.Drag) return; asleep = false; open = 0;
         if (a == "open") Go(S.Open); else if (a == "wobble") Go(S.Wobble); else if (a == "hop") Hop(620);
-        else if (a == "roll") { target = area.Left + R + rnd.NextDouble() * (area.Width - 2 * R); if (Math.Abs(target - x) < 4 * R) target = x > area.Left + area.Width / 2 ? x - 6 * R : x + 6 * R; target = Math.Max(area.Left + R, Math.Min(area.Right - R, target)); Go(S.Roll); }
+        else if (a == "roll") { target = area.Left + R + rnd.NextDouble() * (area.Width - 2 * R); if (Math.Abs(target - x) < 4 * R) target = x > area.Left + area.Width / 2 ? x - 6 * R : x + 6 * R; target = Math.Max(area.Left + R, Math.Min(area.Right - R, target)); if (st == S.Idle && auto) { target = Clear(target); if (Math.Abs(target - x) < R) return; } Go(S.Roll); }
     }
-    void Hop(double v) { vy = -v; vx = (rnd.NextDouble() - 0.5) * 160; Go(S.Air); }
+    void Hop(double v) { vy = -v; vx = Math.Abs(Clear(x + 3 * R) - x) < 2.9 * R || Math.Abs(Clear(x - 3 * R) - x) < 2.9 * R ? 0 : (rnd.NextDouble() - 0.5) * 160; Go(S.Air); }
     void Puff(int n, int kind)
     {
         for (int i = 0; i < n; i++) { double a = rnd.NextDouble() * Math.PI * 2, v = R * (1.2 + rnd.NextDouble() * 2.2); dots.Add(new Dot { X = 0, Y = -R * 0.2, Vx = Math.Cos(a) * v, Vy = Math.Sin(a) * v - R, Max = 0.5 + rnd.NextDouble() * 0.5, Size = Math.Max(2, R * 0.07 * (0.7 + rnd.NextDouble())), Kind = kind }); }
@@ -513,39 +592,31 @@ class Pet : Layer
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (!held) return; Point p = Cursor.Position;
-        if (!moved && Math.Abs(p.X - downAt.X) + Math.Abs(p.Y - downAt.Y) > 5) { moved = true; open = 0; HideBubble(); for (int i = 0; i < trail.Length; i++) trail[i] = 0; Go(S.Drag); }
+        if (!moved && Math.Abs(p.X - downAt.X) + Math.Abs(p.Y - downAt.Y) > 5) { moved = true; open = 0; HideBubble(); for (int i = 0; i < trail.Length; i++) trail[i] = 0; dragX = x; dragY = y; me.Tx = x; me.Ty = y; Go(S.Drag); }
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
         if (e.Button == MouseButtons.Right) { HideBubble(); Native.SetForegroundWindow(Handle); menu.Show(Cursor.Position); return; }
         if (e.Button != MouseButtons.Left || !held) return; held = false; Capture = false;
-        if (moved) { area = Screen.FromPoint(new Point((int)x, (int)y)).WorkingArea; double a = 0, b = 0; for (int i = 0; i < 12; i += 2) { a += trail[i]; b += trail[i + 1]; } vx = Lim(a / 6, 2600); vy = Lim(b / 6, 2600); Go(S.Air); }
+        if (moved) { area = Screen.FromPoint(new Point((int)x, (int)y)).WorkingArea; double a = 0, b = 0; for (int i = 0; i < 12; i += 2) { a += trail[i]; b += trail[i + 1]; } vx = Lim(a / 6, 2600); vy = Lim(b / 6, 2600); Clamp(); Go(S.Air); }
         else if (st != S.Open) Hop(520);
     }
     protected override void OnMouseDoubleClick(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { held = false; y = Math.Min(y, Ground); Do("open"); } }
     static double Lim(double v, double m) { return Math.Max(-m, Math.Min(m, v)); }
     void HideBubble() { if (bubbleOn) { bubble.Hide(); bubbleOn = false; } hoverT = 0; }
 
-    protected override void WndProc(ref Message m)
-    {
-        if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } // clicking never takes focus
-        if (m.Msg == 0x46 && cfg != null && !cfg.Top && !lifted) // nothing may raise it above other windows
-        {
-            int flags = Marshal.ReadInt32(m.LParam, IntPtr.Size * 2 + 16); if ((flags & 4) == 0 && Marshal.ReadIntPtr(m.LParam, IntPtr.Size) != new IntPtr(-2)) Marshal.WriteIntPtr(m.LParam, IntPtr.Size, new IntPtr(1));
-        }
-        base.WndProc(ref m);
-    }
     void Command(int c)
     {
         {
             if (c == 1) Quit(); else if (c == 2) { if (st == S.Tray) Toggle(); } else if (c == 3) { if (st != S.Tray && st != S.ToTray) Toggle(); }
-            else if (c == 4) Do("open"); else if (c == 5) Do("wobble"); else if (c == 6) Do("hop"); else if (c == 7) Do("roll"); else if (c == 8) Status();
+            else if (c == 4) Do("open"); else if (c == 5) Do("wobble"); else if (c == 6) Do("hop"); else if (c == 7) Do("roll"); else if (c == 8) Status(); else if (c == 9) Tidy(true); else if (c == 10) Tidy(false); else if (c == 11) ShowBlocks(!cfg.Blocks);
             else if (c >= 20 && c < 20 + Skin.All.Length) SetSkin(Skin.All[c - 20].Id);
         }
     }
     void Status()
     {
-        try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "loopyball-status.txt"), string.Format(CultureInfo.InvariantCulture, "state={0} x={1:0} y={2:0} ground={3:0} scale={4:0.00} asleep={5} hidden_fullscreen={6} frames={7} avg_frame_ms={8:0.00} cpu={9:0} hover={10:0.00} bubble={11}/{12} menu={13} held={14} onball={15} pointer={16} ontop={17} lifted={18}", st, x, y, Ground, scale, asleep, full, frames, frames > 0 ? busy / frames : 0, cpu, hoverT, bubbleOn, bubble.Visible, menu.Visible, held, OnBall(Cursor.Position), Cursor.Position, cfg.Top, lifted)); } catch (IOException) { }
+        string l = string.Format(Inv, " resting={0} blocks={1}", world.Asleep, blocks.Count); foreach (BlockWindow w in blocks) l += string.Format(Inv, "\r\n{0} x={1:0} y={2:0} angle={3:0.00} visible={4}", w.Kind.Id, w.B.X, w.B.Y, w.B.A, w.Visible);
+        try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "loopyball-status.txt"), string.Format(CultureInfo.InvariantCulture, "state={0} x={1:0} y={2:0} ground={3:0} scale={4:0.00} asleep={5} hidden_fullscreen={6} frames={7} avg_frame_ms={8:0.00} cpu={9:0} hover={10:0.00} bubble={11}/{12} menu={13} held={14} onball={15} pointer={16} ontop={17} lifted={18}", st, x, y, Ground, scale, asleep, full, frames, frames > 0 ? busy / frames : 0, cpu, hoverT, bubbleOn, bubble.Visible, menu.Visible, held, OnBall(Cursor.Position), Cursor.Position, cfg.Top, lifted) + l); } catch (IOException) { }
     }
 
     // ---- life ----
@@ -554,11 +625,11 @@ class Pet : Layer
         long i, k, u; Native.GetSystemTimes(out i, out k, out u); double tot = (k - pk) + (u - pu); if (tot > 0) cpu = 100 * (tot - (i - pi)) / tot; pi = i; pk = k; pu = u;
         hot = cpu > 88 ? hot + 1 : 0;
         int n; bool f = cfg.HideFull && Native.SHQueryUserNotificationState(out n) == 0 && (n == 2 || n == 3 || n == 4);
-        if (f != full) { full = f; if (st != S.Tray) { if (full) { HideBubble(); Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x97); } else { Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x57); dirty = true; } } }
+        if (f != full) { full = f; if (st != S.Tray) { if (full) { HideBubble(); Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x97); } else { Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x57); dirty = true; } SyncBlocks(); } }
         Native.LastInput l = new Native.LastInput(); l.Size = 8; Native.GetLastInputInfo(ref l); double idle = unchecked((uint)Environment.TickCount - l.Time) / 1000.0;
         bool z = idle > 300 && st == S.Idle; if (z != asleep) { asleep = z; dirty = true; }
         Rectangle a = Screen.FromPoint(new Point((int)x, (int)Math.Max(area.Top, y))).WorkingArea; if (a != area && st != S.Drag) { area = a; if (st == S.Idle) Go(S.Air); }
-        if (cfg.Top && !full && st != S.Tray) Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13);
+        Fence(); if (cfg.Top && !full && st != S.Tray) for (int j = order.Count - 1; j >= 0; j--) Native.SetWindowPos(order[j].Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13);
         if (bubbleOn) Stats();
     }
     void Stats()
@@ -581,12 +652,12 @@ class Pet : Layer
             case S.Idle: still = Idle(dt, now); break;
             case S.Roll:
                 double dir = Math.Sign(target - x), left = Math.Abs(target - x), top = Math.Min(R * 5.5, Math.Sqrt(2 * R * 7 * left) + 6);
-                vx = Lim(vx + dir * R * 9 * dt, top); if (left < 1.5 || stT > 12) { vx = 0; nextAct = now + 4 + rnd.NextDouble() * 10; Go(S.Idle); break; }
-                Turn(vx * dt); x += vx * dt; break;
-            case S.Air: Fly(dt, now); break;
+                vx = Lim(vx + dir * R * 9 * dt, top); if (left < 1.5 || stT > 12 || (me.Side != 0 && me.Side == dir && stT > 0.1)) { vx = 0; nextAct = now + 4 + rnd.NextDouble() * 10; Go(S.Idle); break; }
+                break;
+            case S.Air: if (me.Sup && Math.Abs(vx) + Math.Abs(vy) < 14 && (me.Under == null || stT > 8)) { vx = 0; nextAct = now + 4 + rnd.NextDouble() * 9; Go(S.Idle); } break;
             case S.Drag:
-                Point p = Cursor.Position; double nx = p.X - grab.X, ny = p.Y - grab.Y; Array.Copy(trail, 2, trail, 0, 10); trail[10] = dt > 0 ? (nx - x) / dt : 0; trail[11] = dt > 0 ? (ny - y) / dt : 0;
-                q = (Quat.Axis(0, 0, 1, Lim(-(nx - x) * 0.012, 0.2)) * q).Norm(); q = Quat.Toward(q, Face(p), Math.Min(1, dt * 6)); x = nx; y = ny; break;
+                Point p = Cursor.Position; double nx = p.X - grab.X, ny = p.Y - grab.Y; Array.Copy(trail, 2, trail, 0, 10); trail[10] = dt > 0 ? (nx - dragX) / dt : 0; trail[11] = dt > 0 ? (ny - dragY) / dt : 0; area = Screen.FromPoint(p).WorkingArea;
+                q = (Quat.Axis(0, 0, 1, Lim(-(nx - dragX) * 0.012, 0.2)) * q).Norm(); q = Quat.Toward(q, Face(p), Math.Min(1, dt * 6)); dragX = me.Tx = nx; dragY = me.Ty = ny; break;
             case S.Wobble:
                 double per = 0.85, ph = stT % per, amp = ph < 0.5 && stT < per * 3 ? Math.Sin(ph / 0.5 * Math.PI * 2) * 0.42 * (1 - ph) : 0; int beat = (int)(stT / per);
                 q = Quat.Axis(0, 0, 1, amp) * Quat.Axis(1, 0, 0, 0.12); x += 0; glow = stT < per * 3 ? (ph < 0.5 ? 0.9 : 0.25) : 0;
@@ -601,12 +672,19 @@ class Pet : Layer
             case S.FromTray:
                 double u = Ease(Math.Min(1, stT / 0.5)); if (st == S.FromTray) u = 1 - u; Rectangle b = Screen.PrimaryScreen.Bounds; double tx = b.Right - 180, ty = b.Bottom - 24;
                 x = trayFromX + (tx - trayFromX) * u; y = trayFromY + (ty - trayFromY) * u - Math.Sin(u * Math.PI) * R * 1.5; scale = Math.Max(0.12, 1 - u * 0.88); q = Quat.Axis(0, 0, 1, -u * 9) * Quat.Axis(1, 0, 0, 0.12);
-                if (stT >= 0.5) { x = trayFromX; y = trayFromY; if (st == S.ToTray) { dots.Clear(); Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x97); st = S.Tray; iconNext = now; return; } scale = 1; vy = 0; vx = 0; Go(S.Air); } break;
+                if (stT >= 0.5) { x = trayFromX; y = trayFromY; if (st == S.ToTray) { dots.Clear(); Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x97); st = S.Tray; iconNext = now; return; } scale = 1; vy = 0; vx = 0; Go(S.Air); SyncBlocks(); } break;
+        }
+        foreach (BlockWindow w in blocks) w.Follow(dt);
+        if (!world.Asleep)
+        {
+            double wasX = x, wasY = y; world.Step(dt); if (st == S.Air || st == S.Roll) Turn(x - wasX); if (Math.Abs(x - wasX) + Math.Abs(y - wasY) > 0.01) dirty = true;
+            if ((st == S.Idle || st == S.Wobble || st == S.Open) && Math.Abs(vx) + Math.Abs(vy) > 60) { open = 0; HideBubble(); Go(S.Air); } // something hit it, or the thing under it is gone
+            CheckOrder(); foreach (BlockWindow w in blocks) w.Paint3D();
         }
         for (int i = dots.Count - 1; i >= 0; i--) { Dot d = dots[i]; d.Life += dt; d.X += d.Vx * dt; d.Y += d.Vy * dt; if (d.Kind == 0) d.Vy += R * 5 * dt; if (d.Life > d.Max) dots.RemoveAt(i); dirty = true; }
         Hover(dt); if (!still) dirty = true;
         if (dirty) { long t0 = Stopwatch.GetTimestamp(); Draw(now); busy += (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency; frames++; dirty = false; timer.Interval = asleep ? 60 : 15; }
-        else timer.Interval = asleep ? 120 : 40;
+        else timer.Interval = asleep ? 120 : 40; if (!world.Asleep) timer.Interval = 15;
     }
     static double Ease(double t) { t = Math.Max(0, Math.Min(1, t)); return t * t * (3 - 2 * t); }
     void Turn(double px) { q = (Quat.Axis(0, 0, 1, -px / R) * q).Norm(); }
@@ -621,19 +699,9 @@ class Pet : Layer
         if (now > nextAct && !held)
         {
             nextAct = now + 9 + rnd.NextDouble() * 16; int r = rnd.Next(100);
-            if (r < 45) { if (cfg.Roam) Do("roll"); } else if (r < 68) Do("hop"); else if (r < 92) Do("wobble"); else Do("open");
+            if (r < 45) { if (cfg.Roam) Do("roll", true); } else if (r < 68) Do("hop"); else if (r < 92) Do("wobble"); else Do("open");
         }
         return near;
-    }
-    void Fly(double dt, double now)
-    {
-        vy += 2600 * dt; x += vx * dt; y += vy * dt; Turn(vx * dt);
-        if (x < area.Left + R) { x = area.Left + R; vx = Math.Abs(vx) * 0.62; } if (x > area.Right - R) { x = area.Right - R; vx = -Math.Abs(vx) * 0.62; }
-        if (y < area.Top + R && vy < 0 && stT > 0.02) { y = area.Top + R; vy = Math.Abs(vy) * 0.5; }
-        if (y >= Ground)
-        {
-            y = Ground; if (vy > 90) vy = -vy * 0.52; else { vy = 0; vx *= Math.Max(0, 1 - 1.8 * dt); if (Math.Abs(vx) < 14) { vx = 0; nextAct = now + 4 + rnd.NextDouble() * 9; Go(S.Idle); } }
-        }
     }
     void Hover(double dt)
     {
@@ -694,7 +762,7 @@ static class Program
         if (a == "demo") { Demo.Run(args.Length > 1 ? args[1] : "demo"); return 0; }
         if (a == "render") { Render(args.Length > 1 ? args[1] : "."); return 0; }
         if (a == "autostart") { SetAuto(args.Length < 2 || args[1] != "off"); return 0; }
-        uint msg = Native.RegisterWindowMessage("Loopyball.Command.1"); string[] cmds = { "stop", "show", "hide", "open", "wobble", "hop", "roll", "status" };
+        uint msg = Native.RegisterWindowMessage("Loopyball.Command.1"); string[] cmds = { "stop", "show", "hide", "open", "wobble", "hop", "roll", "status", "stack", "drop", "blocks" };
         int c = Array.IndexOf(cmds, a) + 1; if (a == "look" && args.Length > 1) for (int i = 0; i < Skin.All.Length; i++) if (Skin.All[i].Id == args[1]) c = 20 + i;
         bool first; using (Mutex m = new Mutex(true, "Local\\Loopyball.One", out first))
         {
